@@ -164,6 +164,6 @@ registered.
 - **Stopping the modem** by hand (`systemctl stop omamobile-modem`) hits the
   unit's stop timeout (the unit ends "failed (timeout)"), but its stop
   removes the up marker and the link powers off cleanly ("PHY isolated"),
-  with no UFS error-handler pass. Not looked into yet.
+  with no UFS error-handler pass. This is #532.
 - Not run yet: an incoming call, MMS, the modem across suspend, emergency
   calls, another carrier, the modem started at boot.
