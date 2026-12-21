@@ -1,16 +1,17 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Modem plan (panther / gs201): the Pixel 7 Pro's S5300 on the Pixel 7
 
-Status (2026-12-20): **M0, M2 and M3 passed: the modem boots to ONLINE.**
-This plan takes the Pixel 7 Pro's stages (`device/cheetah/MODEM-PLAN.md`) to
-the Pixel 7 and says what differs. With the board file's modem node
-(linux-omamobile, `gs201-panther: add the modem node, disabled`), the
-`modem-cpif-test` overlay, the 7 Pro's `omamobile-modem` and
-`tools/phone-provision -d panther`, the CP reached ONLINE in 9 s over a
-Gen3 x2 link, with no UFS error-handler pass and the six NV partitions
-unchanged (section 5). Not run yet: M4 (SIT, the SIM) and M5 (the network).
-The device package doesn't ship the modem policy yet (section 2), so the
-stack is started by hand.
+Status (2026-12-20): **M0 to M4 passed, and M5 on Telcel (Mexico): VoLTE
+calls, SMS both ways and mobile data.** This plan takes the Pixel 7 Pro's
+stages (`device/cheetah/MODEM-PLAN.md`) to the Pixel 7 and says what
+differs. With the board file's modem node (linux-omamobile#448), the
+`modem-cpif-test` and `modem-cpif-pktproc` overlays, omamobile-device-panther
+0.1.22's modem and SIT policies, the 7 Pro's `omamobile-modem` and
+`omamobile-modem-sit`, and `tools/phone-provision -d panther`, the CP reaches
+ONLINE in 9 s over a Gen3 x2 link and registers on LTE with IMS, with no UFS
+error-handler pass and the six NV partitions unchanged (section 5). Outgoing
+SMS need #1530 (the CS-domain retry) and call audio #1531 (the earpiece).
+Nothing starts the modem at boot yet: it is started by hand.
 
 ## 1. Same as the Pixel 7 Pro (checked offline)
 
@@ -29,12 +30,15 @@ stack is started by hand.
    `androidboot.cdt_hwid` (0x30406 family), which `tools/phone-provision`
    reads from `/proc/bootconfig`. Without the right one the 7 Pro's main
    firmware hung after INIT_END (cheetah M4.1h).
-2. **No device package support yet:** omamobile-device-panther doesn't
-   provide `omamobile-modem-policy`, which `omamobile-modem` depends on. The
-   7 Pro's policy is two modprobe files (`pcie_gs201_cp`; `cpif` and
-   `shm_ipc` blacklisted, so only the guarded start loads them) and the boot
-   target's wants link. These runs used a local build with the two files and
-   the `provides`, and no wants link: every start was by hand.
+2. **The device package:** omamobile-device-panther 0.1.22 provides
+   `omamobile-modem-policy` and `omamobile-sitd-policy` with the 7 Pro's
+   files (the `pcie_gs201_cp`, `cpif` and `shm_ipc` blacklists, sitd's drop-in
+   on the modem's unit, and its defaults: call audio through the AoC card,
+   `follow_screen`), but not the boot target's wants link: every start is by
+   hand (`systemctl start omamobile-modem-inhibit omamobile-modem`, then
+   `omamobile-sitd`). The overlays aren't in device.conf's default list
+   either: `modem-cpif-test` needs the board file's modem node, in no release
+   kernel yet.
 3. **The network:** the 7 Pro passed on a Verizon-network SIM only; this
    phone's SIM is on another network, so IMS, the APNs and VoLTE are new
    ground at M5.
@@ -51,6 +55,10 @@ stack is started by hand.
   overlay: a hang costs a forced restart. Refill them with fastboot and
   `bin/omamobile flash` first.
 - One stage per boot; the owner present and asked before every boot.
+- `reboot-to bootloader` restarts at once, without systemd's shutdown: with
+  the modem up it leaves `/var/lib/omamobile/modem-up` behind, which the next
+  start counts as an unclean end (a second one in a row holds the modem off).
+  Stop `omamobile-mmd`, `omamobile-sitd` and `omamobile-modem` first.
 
 ## 4. Stages (the 7 Pro's, in order)
 
@@ -60,8 +68,10 @@ stack is started by hand.
   endpoint ID, everything off; the UFS counters before and after (cheetah M2,
   M2.5: a modem power-off was followed by one recovered UFS error-handler
   pass on the 7 Pro).
-- **M3, CPIF** (`modem-cpif-test`, then `modem-cpif-pktproc`): the boot image
-  by the ROM, the main firmware to ONLINE (cheetah M3.3-M3.4).
+- **M3, CPIF** (`modem-cpif-test` and `modem-cpif-pktproc`): the boot image
+  by the ROM, the main firmware to ONLINE (cheetah M3.3-M3.4). The packet
+  processor is needed from here on, not only for data: without it the CP
+  reaches ONLINE and then answers no SIT request (M4, first try).
 - **M4, IPC:** `omamobile-sitd` answers, the SIM state read (cheetah M4.1).
 - **M5, the network:** registration, data, texts and calls on this phone's
   SIM, one at a time.
@@ -110,3 +120,50 @@ rfsd "Modem is ONLINE", cpif "s5300->state changed (BOOTING -> ONLINE)",
 9 s after the start; the link at Gen3 x2 (target Gen3), `faults: 0x0`;
 twelve `/dev/umts_*`; no UFS error-handler pass, no oops, no failed unit.
 With the modem up, all six `SAME`: rfsd serves the NV from RAM copies.
+
+**M4 (SIT, the SIM), first try: failed, and why.** With `modem-cpif-test`
+alone, sitd's first request got no answer for 120 s ("No ready USIM within
+120 s (no answer)"): CPIF logged "ipc_write: umts_ipc0: wait for INIT_END
+done (150ms) cnt:1 last:0 cmd:0xC2", then nothing came back, the 7 Pro's
+M4.1b symptom. cbd had the board id ("cdt property fetched from
+ro.boot.cdt_hwid", platform 3, board 6; the rfid and hwinfo warnings are
+the 7 Pro's, benign). What differed from the 7 Pro's and the 7a's working
+runs was the packet processor: "pktproc_init: interrupt:0 ... max_packet_size:0"
+and the AP capability 0x2.
+
+**M4: passed, with `modem-cpif-pktproc`.** "pktproc_init: version:2 ...
+num_queue:4", capability AP 0x3, CP 0x7; ONLINE in 9 s; sitd active 65 s
+later: the SIM ready, the APN from the carrier database (Telcel's
+`internet.itelcel.com`, under MNC 02 there, found by trying both lengths),
+the initial attach APN and the data profile accepted, "home LTE 334020"
+(LTE-CA; NR at times), the internet bearer up, the IMS bearer with two
+P-CSCF from the network, "IMS registration indication: state 2 (VoLTE
+registered), features 3", "Calls and SMS service ready". No UFS
+error-handler pass, no oops; the six NV partitions unchanged with the modem
+registered.
+
+**M5 on Telcel (Mexico).**
+- **Data:** Wi-Fi off and `omamobile-sit data on`: the default route on
+  `rmnet0` (metric 700), 4 of 4 pings (72 ms average), an HTTPS page in
+  0.21 s, 2 MB in 0.86 s (about 18.6 Mbit/s).
+- **Incoming SMS** over IMS: stored and acknowledged; with `omamobile-mmd`
+  it shows in Messages.
+- **Outgoing SMS:** every one refused over IMS with RP cause 127
+  ("interworking, unspecified", TS 24.011): in international and national
+  form, and with the carrier's modem manifest sent (`carrier_manifest` =
+  cfg.db's `mx_telcel`, Telcel's carrier ID 1913: "Carrier config status
+  from the modem: 0 cause 0", no reset asked; IMS registered the same). Not
+  a matter of the carrier wanting SGs on the AP side: Telcel's
+  CarrierSettings leave SMS over IMS on. Stock retries a refused IMS SMS on
+  the CS domain; the same PDU sent with `SEND_SMS` (domain 0) went out and
+  arrived, by hand and then with omamobile-modem-sit 0.3.59 (#1530).
+- **Calls:** an outgoing VoLTE call connects in 6 s. Without the earpiece
+  check it had no audio ("no earpiece check for panther yet") and the far
+  end hung up; with C9k run (panther AUDIO-PLAN P6, #1531) both sides heard
+  each other clearly, no dropouts, no echo.
+- **Stopping the modem** by hand (`systemctl stop omamobile-modem`) hits the
+  unit's stop timeout (the unit ends "failed (timeout)"), but its stop
+  removes the up marker and the link powers off cleanly ("PHY isolated"),
+  with no UFS error-handler pass. Not looked into yet.
+- Not run yet: an incoming call, MMS, the modem across suspend, emergency
+  calls, another carrier, the modem started at boot.
