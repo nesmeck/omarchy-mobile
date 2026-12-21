@@ -183,7 +183,7 @@ Pixel 7 Pro ran them, with the owner holding the phone:
   hangup the AoC's call routes came back and earpiece mode went off.
 
 No watchdog mute and no cs35l41 error in any step. So the Pixel 7 joins
-`EAR_SYSTEMS` (omamobile-audio 0.5.24).
+`EAR_SYSTEMS` (omamobile-audio 0.5.23).
 
 ## 4. Where it lives
 
