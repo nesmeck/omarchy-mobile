@@ -47,9 +47,9 @@ copied to `/usr/lib/firmware/updates` and
   phone's install, kept it awake until it was turned off: the new shell
   respects it.
 - **Not enabled by the packages:** `omamobile-speaker-protection` (or
-  `omamobile-audio-mics` for the microphones alone) and
-  `omamobile-sensor-proxy` take a `systemctl enable`, which the Pixel 7
-  Pro's `omamobile-setup-system` does for that phone.
+  `omamobile-audio-mics` for the microphones alone) takes a
+  `systemctl enable`, which the Pixel 7 Pro's `omamobile-setup-system`
+  does for that phone. `omamobile-sensor-proxy` starts at boot by itself.
 
 ## 2026-11-17: GNSS, bring-up overlay (overlays/gnss.dtso)
 
